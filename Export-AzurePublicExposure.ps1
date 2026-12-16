@@ -43,14 +43,19 @@ Synapse firewall rules, Event Hubs/Service Bus network rule sets, ASE networking
 firewall policy DNAT rules, VMSS instance public IPs, ML endpoints and computes,
 Batch pools, Spring apps, DNS zone record sets).
 
-Required permissions: Reader on every subscription in the input CSV.
+Required permissions: Reader on every subscription to be inventoried.
 Required tools: PowerShell 7, Azure CLI. The ImportExcel module is used to write
 the .xlsx workbook; when it is not installed, each sheet is written as a UTF-8
 CSV file in a folder next to OutputPath instead.
 
 .PARAMETER InputPath
-CSV created by Export-AccessibleSubscriptions.ps1 with exactly two columns, in
-order: SubscriptionName, SubscriptionId.
+Subscription list file: a CSV created by Export-AccessibleSubscriptions.ps1 with
+exactly two columns, in order: SubscriptionName, SubscriptionId.
+
+.PARAMETER SubscriptionId
+One or more subscription IDs to inventory instead of a list file, for example
+-SubscriptionId 'id1' or -SubscriptionId 'id1','id2'. A comma-separated string
+is also accepted. Subscription names are read from the Azure CLI login.
 
 .PARAMETER OutputPath
 Excel workbook path (.xlsx). Defaults to a timestamped file beside this script.
@@ -97,6 +102,12 @@ results, step durations, and the script stack for unexpected errors. Use
     .\Export-AzurePublicExposure.ps1 -InputPath .\subscriptions.csv -DnsServer 114.114.114.114
 
 .EXAMPLE
+    .\Export-AzurePublicExposure.ps1 -SubscriptionId 'f1a8cb7d-91a8-4e36-a079-321438c6ef6a' -OutputPath .\asr-0001.xlsx
+
+.EXAMPLE
+    .\Export-AzurePublicExposure.ps1 -SubscriptionId 'f1a8cb7d-91a8-4e36-a079-321438c6ef6a', '383664dd-a4be-45fa-83c1-68cc4d47cc87'
+
+.EXAMPLE
     .\Export-AzurePublicExposure.ps1 -FromCache .\public-exposure-cache -OutputPath .\public-exposure-rebuilt.xlsx
 #>
 
@@ -105,6 +116,10 @@ param(
     [Parameter(Mandatory = $true, ParameterSetName = 'Collect')]
     [ValidateNotNullOrEmpty()]
     [string] $InputPath,
+
+    [Parameter(Mandatory = $true, ParameterSetName = 'Subscription')]
+    [ValidateNotNullOrEmpty()]
+    [string[]] $SubscriptionId,
 
     [Parameter(Mandatory = $true, ParameterSetName = 'Cache')]
     [ValidateNotNullOrEmpty()]
@@ -120,6 +135,7 @@ param(
     [switch] $SkipDnsResolution,
 
     [Parameter(ParameterSetName = 'Collect')]
+    [Parameter(ParameterSetName = 'Subscription')]
     [string] $CachePath,
 
     [string] $LogPath
@@ -3083,7 +3099,7 @@ New-Item -ItemType Directory -Path (Split-Path -Parent $script:LogFile) -Force |
 $importExcel = Get-Module -ListAvailable -Name ImportExcel | Sort-Object Version -Descending | Select-Object -First 1
 Write-Log "脚本 $PSCommandPath，模式 $($PSCmdlet.ParameterSetName)"
 Write-Log "PowerShell $($PSVersionTable.PSVersion)，$($PSVersionTable.OS)，ImportExcel $(if ($importExcel) { $importExcel.Version } else { '未安装' })"
-Write-Log "参数：InputPath=$resolvedInputPath；FromCache=$FromCache；OutputPath=$resolvedOutputPath；DnsServer=$DnsServer；DnsOverHttpsUrl=$DnsOverHttpsUrl；SkipDnsResolution=$SkipDnsResolution；CachePath=$CachePath"
+Write-Log "参数：InputPath=$resolvedInputPath；SubscriptionId=$($SubscriptionId -join ',')；FromCache=$FromCache；OutputPath=$resolvedOutputPath；DnsServer=$DnsServer；DnsOverHttpsUrl=$DnsOverHttpsUrl；SkipDnsResolution=$SkipDnsResolution；CachePath=$CachePath"
 Write-Log -Level INFO "Debug log: $($script:LogFile)"
 
 $subscriptions = @()
@@ -3094,6 +3110,15 @@ try {
         $script:CacheMode = 'read'
         $subscriptions = @(Import-Cache -Path $FromCache)
         Write-Log -Level INFO "Azure cloud (from cache): $($script:CloudName) ($($script:ArmEndpoint))"
+    }
+    elseif ($PSCmdlet.ParameterSetName -eq 'Subscription') {
+        Start-Step '读取订阅参数'
+        $subscriptions = @(foreach ($id in @($SubscriptionId | ForEach-Object { $_ -split '[,;\s]+' } | Where-Object { $_ })) {
+                ConvertTo-InventorySubscription -SubscriptionName $id -SubscriptionId $id `
+                    -ErrorMessage "Invalid SubscriptionId '$id': supply a non-empty GUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)."
+            })
+        $subscriptions = @($subscriptions | Sort-Object SubscriptionId -Unique)
+        Write-Log "订阅参数 $($subscriptions.Count) 个：$($subscriptions.SubscriptionId -join ', ')"
     }
     else {
         Start-Step '读取订阅列表'
@@ -3142,6 +3167,12 @@ try {
             if (-not $accountCloud) { $accountCloud = [string] (Get-Value $account 'environmentName') }
             if ($accountCloud -eq $script:CloudName -and (Get-Value $account 'id')) {
                 $script:TenantBySubscription[(Get-Key $account.id)] = [string] $account.tenantId
+                foreach ($subscription in $subscriptions) {
+                    if ($subscription.SubscriptionName -eq $subscription.SubscriptionId -and (Get-Key $subscription.SubscriptionId) -eq (Get-Key $account.id) -and $account.name) {
+                        $subscription.SubscriptionName = [string] $account.name
+                        $script:SubscriptionNames[(Get-Key $subscription.SubscriptionId)] = [string] $account.name
+                    }
+                }
             }
         }
         $reachable = [System.Collections.Generic.List[object]]::new()
@@ -3166,7 +3197,7 @@ try {
                     }
                 }
             })
-        Write-Log -Level INFO "Subscriptions: $($subscriptions.Count) in CSV, $(@($script:TenantGroups.SubscriptionIds).Count) reachable across $($script:TenantGroups.Count) tenant(s)."
+        Write-Log -Level INFO "Subscriptions: $($subscriptions.Count) requested, $(@($script:TenantGroups.SubscriptionIds).Count) reachable across $($script:TenantGroups.Count) tenant(s)."
 
         $script:CacheMode = 'write'
         $script:CacheDir = if ($CachePath) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CachePath) }

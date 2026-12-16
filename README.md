@@ -59,6 +59,11 @@ to get an `.xlsx` workbook; without it each sheet is written as a CSV file.
 .\Export-AzurePublicExposure.ps1 `
 	-InputPath ".\subscriptions.csv" `
 	-OutputPath ".\public-exposure.xlsx"
+
+# Or one or more subscriptions without a list file
+.\Export-AzurePublicExposure.ps1 `
+	-SubscriptionId "<subscription-id-1>", "<subscription-id-2>" `
+	-OutputPath ".\public-exposure.xlsx"
 ```
 
 The workbook contains a public IP mapping sheet (one row per public IP + DNS

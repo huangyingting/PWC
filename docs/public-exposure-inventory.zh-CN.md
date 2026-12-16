@@ -60,6 +60,19 @@ PaaS 服务的 IP 属于平台，判断它是否对公网开放时，要看“�
        -OutputPath .\public-exposure.xlsx
    ```
 
+   只查一个或几个订阅时，不用准备列表文件，直接用 `-SubscriptionId` 指定，多个订阅用逗号分隔。订阅名称会从 Azure CLI 登录信息中自动读取：
+
+   ```powershell
+   .\Export-AzurePublicExposure.ps1 `
+       -SubscriptionId f1a8cb7d-91a8-4e36-a079-321438c6ef6a `
+       -OutputPath .\asr-0001.xlsx
+
+   .\Export-AzurePublicExposure.ps1 `
+       -SubscriptionId f1a8cb7d-91a8-4e36-a079-321438c6ef6a, 383664dd-a4be-45fa-83c1-68cc4d47cc87
+   ```
+
+   `-InputPath` 和 `-SubscriptionId` 只能用其中一个。
+
 3. 脚本默认会解析所有域名，解析方式按下面的顺序选第一个能用的：
    1. `-DnsServer` 指定的公网 DNS 服务器，默认 `223.5.5.5`
    2. `-DnsOverHttpsUrl` 指定的 DoH 服务，默认 `https://dns.alidns.com/resolve`。它走 HTTPS，公司网络屏蔽了 53 端口时也能用
