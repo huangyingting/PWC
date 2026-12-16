@@ -1,0 +1,5 @@
+# Export-AzurePublicExposure.ps1 default outputs (contain customer resource data)
+public-exposure-*.xlsx
+public-exposure-*.log
+public-exposure-*-cache/
+public-exposure-*-csv/

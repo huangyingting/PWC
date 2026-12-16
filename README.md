@@ -7,6 +7,7 @@ Automates Private DNS operations for PWC on Azure China:
 - `Repair-AksPrivateDnsLinks` links AKS private DNS zones to the default FCS VNet.
 - `Export-AzureChinaVmSkuQuota` exports regional VM SKU availability, Compute quota, and deployed compute inventory to CSV.
 - `Register-ResourceProviders` registers an explicit provider list across subscriptions from a CSV and writes an audit report.
+- `Export-AzurePublicExposure` maps every public IP to its DNS names and owning resource (Public IP resources, PaaS endpoints, DNS zone records) and exports exposure status to an Excel workbook.
 
 ## Documentation
 
@@ -14,6 +15,7 @@ Automates Private DNS operations for PWC on Azure China:
 - [中文文档](docs/resource-provider-inventory.zh-CN.md) — 订阅与已注册资源提供程序清单。
 - [AKS unused PVC guide (English)](docs/aks-unused-pvc.en.md) — finding and safely deleting unused AKS PVCs and Azure Disks.
 - [AKS 未使用 PVC 清理指南（中文）](docs/aks-unused-pvc.zh-CN.md) — 查找并安全清理 AKS 未使用 PVC 与 Azure 磁盘。
+- [Azure 公网暴露面清单（中文）](docs/public-exposure-inventory.zh-CN.md) — 统计所有 Public IP 对应的服务和 PaaS 公网端点，导出 Excel。
 - [Documentation index / 文档索引](docs/README.md)
 
 ## Azure China VM SKU and quota report
@@ -46,6 +48,34 @@ one CSV. If a subscription fails, the script continues with the remaining
 subscriptions, saves partial results, and exits with an error summary. Azure CLI
 and Az PowerShell authentication are separate; the Az PowerShell account used by
 the quota script must be able to access every subscription retained in the CSV.
+
+## Public IP and public endpoint inventory
+
+Run with `Reader` access, PowerShell 7, and an Azure CLI login to the target
+cloud. Install `ImportExcel` (`Install-Module ImportExcel -Scope CurrentUser`)
+to get an `.xlsx` workbook; without it each sheet is written as a CSV file.
+
+```powershell
+.\Export-AzurePublicExposure.ps1 `
+	-InputPath ".\subscriptions.csv" `
+	-OutputPath ".\public-exposure.xlsx"
+```
+
+The workbook contains a public IP mapping sheet (one row per public IP + DNS
+name + resource, covering Public IP resources, platform IPs returned by APIs,
+every endpoint host name resolved through DNS, and records in public Azure DNS
+zones), summaries by service and by subscription, a Public IP sheet (owner
+resource, ports/listeners, backends, NSG allow rules, WAF), a PaaS endpoint
+sheet (public network access, firewall default action, IP allow-list, private
+endpoints), and coverage/error sheets. Host names are resolved through
+`-DnsServer` (default 223.5.5.5), then `-DnsOverHttpsUrl` (default Alibaba
+DoH), then the system resolver; use `-SkipDnsResolution` to skip DNS. Each row
+is classified as 开放 (open), 受限 (restricted), 关闭 (closed), 仅出站, 闲置 or
+未分配IP. Subscriptions in different tenants are supported. Each run also writes
+a debug log (`-LogPath`, default `<output>.log`) and a JSON cache folder
+(`-CachePath`, default `<output>-cache`); rebuild the workbook offline with
+`-FromCache .\public-exposure-cache`. See the
+[Chinese guide](docs/public-exposure-inventory.zh-CN.md) for the rules.
 
 ## Resource Provider registration
 
@@ -237,6 +267,7 @@ Deployment and test helpers use role-based prefixes:
 - `Export-AccessibleSubscriptions.ps1` — exports enabled subscriptions from the current Azure CLI cloud to CSV.
 - `Export-RegisteredResourceProviders.ps1` — exports registered resource providers for subscriptions listed in a CSV.
 - `Register-ResourceProviders.ps1` — registers explicitly selected resource providers for subscriptions listed in a CSV and exports an audit report.
+- `Export-AzurePublicExposure.ps1` — exports Public IP ownership and PaaS public endpoint exposure for subscriptions listed in a CSV to Excel.
 - `find-unused-pvcs.sh` — conservatively lists AKS PersistentVolumeClaims not referenced by active Pods or workload templates.
 - `Test-Link-PrivateEndpointPrivateDns.ps1` — offline targeted-link tests.
 - `Test-AmlPrivateEndpointSync.ps1` — Azure Machine Learning end-to-end synchronization test.
