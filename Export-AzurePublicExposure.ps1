@@ -3118,7 +3118,10 @@ try {
                     -ErrorMessage "Invalid SubscriptionId '$id': supply a non-empty GUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)."
             })
         $subscriptions = @($subscriptions | Sort-Object SubscriptionId -Unique)
-        Write-Log "订阅参数 $($subscriptions.Count) 个：$($subscriptions.SubscriptionId -join ', ')"
+        if ($subscriptions.Count -eq 0) {
+            throw 'SubscriptionId must contain at least one subscription ID.'
+        }
+        Write-Log "订阅参数 $($subscriptions.Count) 个：$(@($subscriptions | ForEach-Object SubscriptionId) -join ', ')"
     }
     else {
         Start-Step '读取订阅列表'
@@ -3197,7 +3200,7 @@ try {
                     }
                 }
             })
-        Write-Log -Level INFO "Subscriptions: $($subscriptions.Count) requested, $(@($script:TenantGroups.SubscriptionIds).Count) reachable across $($script:TenantGroups.Count) tenant(s)."
+        Write-Log -Level INFO "Subscriptions: $($subscriptions.Count) requested, $(@($script:TenantGroups | ForEach-Object { $_.SubscriptionIds }).Count) reachable across $($script:TenantGroups.Count) tenant(s)."
 
         $script:CacheMode = 'write'
         $script:CacheDir = if ($CachePath) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($CachePath) }
